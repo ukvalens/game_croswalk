@@ -1,0 +1,1910 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Box - Road Crosser</title>
+    <style>
+        body {
+            margin: 0;
+            text-align: center;
+            background: linear-gradient(135deg, #1e3c72, #2a5298);
+            color: #fff;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        canvas {
+            background: linear-gradient(180deg, #87CEEB 0%, #228B22 30%, #696969 100%);
+            display: block;
+            margin: auto;
+            border: 3px solid #fff;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+        }
+
+        h1 {
+            color: #0ff;
+            text-shadow: 0 0 10px #0ff;
+            margin: 10px 0;
+        }
+
+        #scoreboard {
+            margin: 10px 0;
+            font-size: 18px;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        .stat {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 5px 10px;
+            border-radius: 5px;
+            border: 1px solid #0ff;
+        }
+
+        button {
+            margin: 5px;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            background: #0ff;
+            color: #000;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+
+        button:hover {
+            background: #fff;
+            transform: scale(1.05);
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border-radius: 10px;
+            border: 2px solid #0ff;
+            display: none;
+        }
+
+        #instructions {
+            margin: 10px 0;
+            font-size: 14px;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🚗 Pro Box - Road Crosser 🚗</h1>
+    <canvas id="gameCanvas" width="600" height="600"></canvas>
+    <div id="scoreboard">
+        <div class="stat">Score: <span id="score">0</span></div>
+        <div class="stat">Lives: <span id="lives">3</span></div>
+        <div class="stat">Level: <span id="level">1</span></div>
+        <div class="stat">High Score: <span id="highScore">0</span></div>
+    </div>
+    <div id="instructions">
+        Use ARROW KEYS or WASD to move • ENTER for Auto-Cross • Collect coins • Avoid cars • Reach the top!
+    </div>
+    <button onclick="resetGame()">🔄 Restart</button>
+    <button onclick="togglePause()">⏸️ Pause</button>
+    <button onclick="toggleSound()">🔊 Sound</button>
+    <button onclick="toggleMusic()">🎵 Music</button>
+    <button onclick="toggleAutoCross()">🎮 Manual</button>
+    
+    <div id="gameOver">
+        <h2>Game Over!</h2>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <p>Level Reached: <span id="finalLevel">1</span></p>
+        <button onclick="resetGame()">Play Again</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const WIDTH = canvas.width;
+        const HEIGHT = canvas.height;
+
+        let score = 0;
+        let lives = 3;
+        let level = 1;
+        let highScore = localStorage.getItem('roadCrosserHighScore') || 0;
+        let gameRunning = true;
+        let gamePaused = false;
+        let soundEnabled = true;
+        let musicEnabled = true;
+        let backgroundMusic = null;
+        let audioContext = null;
+        let invulnerable = false;
+        let invulnerabilityTimer = 0;
+        let autoCross = false;
+        let autoCrossTarget = null;
+        let autoCrossSpeed = 2;
+        let inComfortZone = false;
+        let comfortZoneTimer = 0;
+        let crosswalkBonus = 0;
+        let lastCrosswalkUsed = null;
+        
+        const playerSize = 25;
+        let player = { 
+            x: WIDTH / 2 - playerSize / 2, 
+            y: HEIGHT - playerSize - 20, 
+            size: playerSize,
+            color: '#0ff'
+        };
+
+        // Enhanced lanes with proper spacing
+        let lanes = [
+            { y: 90, speed: 1.5, dir: 1, cars: [], color: '#ff4444', minGap: 120, lastSpawn: 0 },
+            { y: 140, speed: 2.2, dir: -1, cars: [], color: '#44ff44', minGap: 100, lastSpawn: 0 },
+            { y: 190, speed: 1.8, dir: 1, cars: [], color: '#4444ff', minGap: 140, lastSpawn: 0 },
+            { y: 240, speed: 2.5, dir: -1, cars: [], color: '#ffff44', minGap: 90, lastSpawn: 0 },
+            { y: 290, speed: 2.0, dir: 1, cars: [], color: '#ff44ff', minGap: 130, lastSpawn: 0 },
+            { y: 340, speed: 2.8, dir: -1, cars: [], color: '#44ffff', minGap: 85, lastSpawn: 0 },
+            { y: 390, speed: 2.3, dir: 1, cars: [], color: '#ff8844', minGap: 110, lastSpawn: 0 },
+            { y: 440, speed: 3.0, dir: -1, cars: [], color: '#8844ff', minGap: 80, lastSpawn: 0 }
+        ];
+
+        let frameCount = 0;
+
+        let coins = [];
+        let powerUps = [];
+        let particles = [];
+        let clouds = [
+            { x: 100, y: 20, size: 30, speed: 0.2 },
+            { x: 300, y: 35, size: 25, speed: 0.15 },
+            { x: 500, y: 15, size: 35, speed: 0.25 },
+            { x: 200, y: 45, size: 20, speed: 0.1 }
+        ];
+
+        function initCars() {
+            lanes.forEach((lane, laneIndex) => {
+                lane.cars = [];
+                lane.lastSpawn = 0;
+                
+                // Initial car placement with proper spacing
+                const initialCars = 2;
+                for (let i = 0; i < initialCars; i++) {
+                    const spacing = WIDTH / initialCars;
+                    const carWidth = 50 + Math.random() * 20;
+                    
+                    lane.cars.push({
+                        x: lane.dir === 1 ? (i * spacing) - carWidth : WIDTH - (i * spacing),
+                        width: carWidth,
+                        height: 25,
+                        type: Math.random() > 0.85 ? 'truck' : 'car',
+                        id: Date.now() + i + laneIndex
+                    });
+                }
+            });
+        }
+
+        function spawnNewCar(lane) {
+            const carWidth = 50 + Math.random() * 20;
+            const newCar = {
+                x: lane.dir === 1 ? -carWidth - 50 : WIDTH + 50,
+                width: carWidth,
+                height: 25,
+                type: Math.random() > 0.85 ? 'truck' : 'car',
+                id: Date.now() + Math.random()
+            };
+            
+            // Check if there's enough space for new car
+            const canSpawn = !lane.cars.some(car => {
+                const distance = lane.dir === 1 ? 
+                    Math.abs(newCar.x - car.x) : 
+                    Math.abs(newCar.x - car.x);
+                return distance < lane.minGap;
+            });
+            
+            if (canSpawn && frameCount - lane.lastSpawn > lane.minGap / lane.speed) {
+                lane.cars.push(newCar);
+                lane.lastSpawn = frameCount;
+            }
+        }
+
+        function spawnCoins() {
+            if (Math.random() < 0.02) {
+                coins.push({
+                    x: Math.random() * (WIDTH - 20),
+                    y: Math.random() * (HEIGHT - 200) + 50,
+                    size: 15,
+                    collected: false,
+                    pulse: 0
+                });
+            }
+        }
+
+        function spawnPowerUps() {
+            if (Math.random() < 0.005) {
+                powerUps.push({
+                    x: Math.random() * (WIDTH - 30),
+                    y: Math.random() * (HEIGHT - 200) + 50,
+                    size: 20,
+                    type: Math.random() > 0.5 ? 'shield' : 'speed',
+                    collected: false,
+                    rotation: 0
+                });
+            }
+        }
+
+        function drawPlayer() {
+            if (invulnerable && Math.floor(Date.now() / 100) % 2) {
+                ctx.globalAlpha = 0.5;
+            }
+            
+            // Player shadow for depth
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+            ctx.ellipse(player.x + player.size/2, player.y + player.size + 3, player.size/2, 3, 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Draw person sprite
+            const centerX = player.x + player.size/2;
+            const centerY = player.y + player.size/2;
+            
+            // Head
+            ctx.fillStyle = '#ffdbac'; // Skin color
+            ctx.beginPath();
+            ctx.arc(centerX, player.y + 6, 5, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Body
+            ctx.fillStyle = player.color;
+            ctx.fillRect(centerX - 4, player.y + 10, 8, 10);
+            
+            // Arms
+            ctx.strokeStyle = player.color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(centerX - 4, player.y + 12);
+            ctx.lineTo(centerX - 8, player.y + 16);
+            ctx.moveTo(centerX + 4, player.y + 12);
+            ctx.lineTo(centerX + 8, player.y + 16);
+            ctx.stroke();
+            
+            // Legs
+            ctx.beginPath();
+            ctx.moveTo(centerX - 2, player.y + 20);
+            ctx.lineTo(centerX - 4, player.y + player.size);
+            ctx.moveTo(centerX + 2, player.y + 20);
+            ctx.lineTo(centerX + 4, player.y + player.size);
+            ctx.stroke();
+            
+            // Eyes
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(centerX - 2, player.y + 5, 1, 0, Math.PI * 2);
+            ctx.arc(centerX + 2, player.y + 5, 1, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Position indicator line
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.5)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(centerX, 0);
+            ctx.lineTo(centerX, HEIGHT);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            
+            ctx.globalAlpha = 1;
+        }
+
+        function drawCars() {
+            lanes.forEach(lane => {
+                lane.cars.forEach(car => {
+                    // Car shadow
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+                    ctx.fillRect(car.x + 2, lane.y + car.height, car.width - 2, 3);
+                    
+                    // Car body with gradient
+                    const gradient = ctx.createLinearGradient(car.x, lane.y, car.x, lane.y + car.height);
+                    gradient.addColorStop(0, lane.color);
+                    gradient.addColorStop(1, darkenColor(lane.color, 0.3));
+                    ctx.fillStyle = gradient;
+                    
+                    if (car.type === 'truck') {
+                        // Truck cab
+                        ctx.fillRect(car.x, lane.y - 5, car.width * 0.4, car.height + 10);
+                        // Truck trailer
+                        ctx.fillRect(car.x + car.width * 0.4, lane.y, car.width * 0.6, car.height);
+                    } else if (car.type === 'bus') {
+                        // Bus - longer and taller
+                        ctx.fillRect(car.x, lane.y - 3, car.width, car.height + 6);
+                        // Bus windows
+                        ctx.fillStyle = '#87CEEB';
+                        for (let i = 0; i < 4; i++) {
+                            ctx.fillRect(car.x + 10 + (i * 15), lane.y, 12, 8);
+                        }
+                        ctx.fillStyle = gradient;
+                    } else if (car.type === 'bonus') {
+                        // Special bonus car
+                        ctx.fillStyle = '#ff0000';
+                        ctx.fillRect(car.x, lane.y, car.width, car.height);
+                        ctx.fillStyle = '#ffff00';
+                        ctx.font = '12px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('⚡', car.x + car.width/2, lane.y + car.height/2 + 4);
+                    } else {
+                        // Regular car with rounded corners
+                        ctx.beginPath();
+                        ctx.roundRect(car.x, lane.y, car.width, car.height, 3);
+                        ctx.fill();
+                    }
+                    
+                    // Car details
+                    ctx.fillStyle = '#333';
+                    ctx.fillRect(car.x + 2, lane.y + 2, car.width - 4, 3); // Top line
+                    
+                    // Windows with reflection
+                    const windowGradient = ctx.createLinearGradient(car.x, lane.y, car.x, lane.y + 15);
+                    windowGradient.addColorStop(0, '#87CEEB');
+                    windowGradient.addColorStop(1, '#4682B4');
+                    ctx.fillStyle = windowGradient;
+                    
+                    if (car.type === 'truck') {
+                        ctx.fillRect(car.x + 5, lane.y - 2, car.width * 0.3, 12);
+                    } else {
+                        ctx.fillRect(car.x + 8, lane.y + 3, car.width - 16, 12);
+                    }
+                    
+                    // Headlights/Taillights
+                    ctx.fillStyle = lane.dir === 1 ? '#FFFF99' : '#FF4444';
+                    if (lane.dir === 1) {
+                        ctx.fillRect(car.x + car.width - 3, lane.y + 5, 2, 8);
+                    } else {
+                        ctx.fillRect(car.x + 1, lane.y + 5, 2, 8);
+                    }
+                    
+                    // Wheels with rims
+                    ctx.fillStyle = '#222';
+                    ctx.beginPath();
+                    ctx.arc(car.x + 12, lane.y + car.height + 2, 6, 0, Math.PI * 2);
+                    ctx.arc(car.x + car.width - 12, lane.y + car.height + 2, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    // Wheel rims
+                    ctx.fillStyle = '#666';
+                    ctx.beginPath();
+                    ctx.arc(car.x + 12, lane.y + car.height + 2, 3, 0, Math.PI * 2);
+                    ctx.arc(car.x + car.width - 12, lane.y + car.height + 2, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            });
+        }
+        
+        function darkenColor(color, factor) {
+            // Simple color darkening function
+            if (color.startsWith('#')) {
+                const r = parseInt(color.slice(1, 3), 16);
+                const g = parseInt(color.slice(3, 5), 16);
+                const b = parseInt(color.slice(5, 7), 16);
+                return `rgb(${Math.floor(r * (1 - factor))}, ${Math.floor(g * (1 - factor))}, ${Math.floor(b * (1 - factor))})`;
+            }
+            return color;
+        }
+
+        function drawCoins() {
+            coins.forEach(coin => {
+                if (!coin.collected) {
+                    coin.pulse += 0.2;
+                    const size = coin.size + Math.sin(coin.pulse) * 2;
+                    const centerX = coin.x + coin.size/2;
+                    const centerY = coin.y + coin.size/2;
+                    
+                    // Coin shadow
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+                    ctx.beginPath();
+                    ctx.ellipse(centerX + 2, centerY + 2, size/2, size/4, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    // Coin gradient
+                    const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, size/2);
+                    gradient.addColorStop(0, '#FFFF99');
+                    gradient.addColorStop(0.7, '#FFD700');
+                    gradient.addColorStop(1, '#DAA520');
+                    
+                    ctx.fillStyle = gradient;
+                    ctx.beginPath();
+                    ctx.arc(centerX, centerY, size/2, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    // Coin details
+                    ctx.fillStyle = '#B8860B';
+                    ctx.beginPath();
+                    ctx.arc(centerX, centerY, size/3, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    // Dollar sign
+                    ctx.fillStyle = '#FFD700';
+                    ctx.font = `${size/2}px Arial`;
+                    ctx.textAlign = 'center';
+                    ctx.fillText('$', centerX, centerY + size/6);
+                }
+            });
+        }
+
+        function drawPowerUps() {
+            powerUps.forEach(powerUp => {
+                if (!powerUp.collected) {
+                    powerUp.rotation += 0.1;
+                    
+                    ctx.save();
+                    ctx.translate(powerUp.x + powerUp.size/2, powerUp.y + powerUp.size/2);
+                    ctx.rotate(powerUp.rotation);
+                    
+                    if (powerUp.type === 'shield') {
+                        ctx.fillStyle = '#00ff00';
+                        ctx.fillRect(-powerUp.size/2, -powerUp.size/2, powerUp.size, powerUp.size);
+                        ctx.fillStyle = '#fff';
+                        ctx.font = '12px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('🛡️', 0, 4);
+                    } else {
+                        ctx.fillStyle = '#ff00ff';
+                        ctx.fillRect(-powerUp.size/2, -powerUp.size/2, powerUp.size, powerUp.size);
+                        ctx.fillStyle = '#fff';
+                        ctx.font = '12px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('⚡', 0, 4);
+                    }
+                    
+                    ctx.restore();
+                }
+            });
+        }
+
+        function drawParticles() {
+            particles.forEach((particle, index) => {
+                particle.life--;
+                particle.x += particle.vx;
+                particle.y += particle.vy;
+                particle.vy += 0.1;
+                
+                ctx.globalAlpha = particle.life / 30;
+                ctx.fillStyle = particle.color;
+                ctx.fillRect(particle.x, particle.y, 3, 3);
+                
+                if (particle.life <= 0) {
+                    particles.splice(index, 1);
+                }
+            });
+            ctx.globalAlpha = 1;
+        }
+
+        function createParticles(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: (Math.random() - 0.5) * 6,
+                    life: 30,
+                    color: color
+                });
+            }
+        }
+
+        function moveCars() {
+            lanes.forEach(lane => {
+                // Move existing cars
+                lane.cars.forEach((car, index) => {
+                    car.x += lane.speed * lane.dir * (1 + level * 0.05);
+                });
+                
+                // Remove cars that are off-screen
+                lane.cars = lane.cars.filter(car => {
+                    if (lane.dir === 1) {
+                        return car.x < WIDTH + 100;
+                    } else {
+                        return car.x + car.width > -100;
+                    }
+                });
+                
+                // Spawn new cars with proper timing
+                if (lane.cars.length < 4) { // Max 4 cars per lane
+                    spawnNewCar(lane);
+                }
+            });
+        }
+
+        function manageTrafficFlow() {
+            lanes.forEach(lane => {
+                // Adjust traffic density based on level
+                const trafficDensity = Math.min(0.8, 0.3 + (level * 0.05));
+                
+                // Create traffic gaps for player safety
+                if (Math.random() < 0.02) { // 2% chance per frame
+                    createTrafficGap(lane);
+                }
+            });
+        }
+
+        function createTrafficGap(lane) {
+            // Find cars that are close together and create a gap
+            for (let i = 0; i < lane.cars.length - 1; i++) {
+                const car1 = lane.cars[i];
+                const car2 = lane.cars[i + 1];
+                
+                const distance = lane.dir === 1 ? 
+                    car2.x - (car1.x + car1.width) : 
+                    car1.x - (car2.x + car2.width);
+                
+                if (distance < 60) { // Cars too close
+                    // Slow down the following car to create gap
+                    if (lane.dir === 1) {
+                        car2.x -= 20;
+                    } else {
+                        car1.x += 20;
+                    }
+                }
+            }
+        }
+
+        function checkCollision() {
+            if (invulnerable) return;
+            
+            for (let lane of lanes) {
+                for (let car of lane.cars) {
+                    if (player.x < car.x + car.width - 5 &&
+                        player.x + player.size > car.x + 5 &&
+                        player.y < lane.y + car.height - 5 &&
+                        player.y + player.size > lane.y + 5) {
+                        
+                        lives--;
+                        invulnerable = true;
+                        invulnerabilityTimer = 120; // 2 seconds at 60fps
+                        
+                        createParticles(player.x + player.size/2, player.y + player.size/2, '#ff0000', 15);
+                        playSound('hit');
+                        
+                        resetPlayer();
+                        updateScore();
+                        
+                        if (lives <= 0) {
+                            gameOver();
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+
+        function checkCoinCollection() {
+            coins.forEach(coin => {
+                if (!coin.collected &&
+                    player.x < coin.x + coin.size &&
+                    player.x + player.size > coin.x &&
+                    player.y < coin.y + coin.size &&
+                    player.y + player.size > coin.y) {
+                    
+                    coin.collected = true;
+                    score += 5;
+                    createParticles(coin.x + coin.size/2, coin.y + coin.size/2, '#FFD700', 8);
+                    playSound('coin');
+                    updateScore();
+                }
+            });
+            
+            // Remove collected coins
+            coins = coins.filter(coin => !coin.collected);
+        }
+
+        function checkPowerUpCollection() {
+            powerUps.forEach(powerUp => {
+                if (!powerUp.collected &&
+                    player.x < powerUp.x + powerUp.size &&
+                    player.x + player.size > powerUp.x &&
+                    player.y < powerUp.y + powerUp.size &&
+                    player.y + player.size > powerUp.y) {
+                    
+                    powerUp.collected = true;
+                    
+                    if (powerUp.type === 'shield') {
+                        invulnerable = true;
+                        invulnerabilityTimer = 300; // 5 seconds
+                        player.color = '#00ff00';
+                    } else if (powerUp.type === 'speed') {
+                        // Speed boost handled in movement
+                    }
+                    
+                    createParticles(powerUp.x + powerUp.size/2, powerUp.y + powerUp.size/2, '#00ff00', 12);
+                    playSound('powerup');
+                }
+            });
+            
+            // Remove collected power-ups
+            powerUps = powerUps.filter(powerUp => !powerUp.collected);
+        }
+
+        function resetPlayer() {
+            player.x = WIDTH / 2 - playerSize / 2;
+            player.y = HEIGHT - playerSize - 20;
+        }
+
+        function checkGoal() {
+            if (player.y <= 30) {
+                let goalPoints = 20 + (level * 10) + crosswalkBonus;
+                
+                // Level completion bonus
+                if (level <= 10) {
+                    goalPoints += level * 15;
+                }
+                
+                score += goalPoints;
+                
+                // Check for level 10 completion (game win)
+                if (level === 10) {
+                    gameWin();
+                    return;
+                }
+                
+                // Bonus for using crosswalks
+                if (crosswalkBonus > 0) {
+                    createParticles(player.x + player.size/2, player.y + player.size/2, '#FFD700', 25);
+                    playSound('powerup');
+                } else {
+                    createParticles(player.x + player.size/2, player.y + player.size/2, '#0ff', 20);
+                    playSound('goal');
+                }
+                
+                resetPlayer();
+                crosswalkBonus = 0;
+                lastCrosswalkUsed = null;
+                levelUp();
+                updateScore();
+            }
+        }
+        
+        function gameWin() {
+            gameRunning = false;
+            
+            // Victory screen
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+            
+            ctx.fillStyle = '#FFD700';
+            ctx.font = '48px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('🏆 VICTORY! 🏆', WIDTH/2, HEIGHT/2 - 60);
+            
+            ctx.fillStyle = '#fff';
+            ctx.font = '24px Arial';
+            ctx.fillText('You completed all 10 levels!', WIDTH/2, HEIGHT/2 - 20);
+            
+            ctx.font = '20px Arial';
+            ctx.fillText(`Final Score: ${score}`, WIDTH/2, HEIGHT/2 + 20);
+            
+            ctx.font = '16px Arial';
+            ctx.fillText('You are a Road Crossing Master!', WIDTH/2, HEIGHT/2 + 50);
+            
+            // Show restart option
+            setTimeout(() => {
+                ctx.fillStyle = '#0ff';
+                ctx.font = '18px Arial';
+                ctx.fillText('Click Restart to play again', WIDTH/2, HEIGHT/2 + 90);
+            }, 2000);
+            
+            playSound('levelup');
+        }
+        
+        function checkCrosswalkUsage() {
+            const crosswalkPositions = [150, 300, 450];
+            const tolerance = 25;
+            
+            crosswalkPositions.forEach((crosswalkX, index) => {
+                if (Math.abs(player.x + player.size/2 - crosswalkX) < tolerance) {
+                    if (lastCrosswalkUsed !== index) {
+                        lastCrosswalkUsed = index;
+                        crosswalkBonus += 10;
+                        score += 5; // Immediate bonus
+                        
+                        createParticles(player.x + player.size/2, player.y + player.size/2, '#FFD700', 8);
+                        playSound('coin');
+                        updateScore();
+                    }
+                }
+            });
+        }
+        
+        function checkComfortZone() {
+            const crosswalkPositions = [150, 300, 450];
+            const comfortRadius = 25;
+            let inZone = false;
+            
+            // Check if in crosswalk comfort zone
+            crosswalkPositions.forEach(crosswalkX => {
+                if (Math.abs(player.x + player.size/2 - crosswalkX) < comfortRadius) {
+                    // Check if between lanes (safe area) or in start/goal zones
+                    let betweenLanes = true;
+                    lanes.forEach(lane => {
+                        if (Math.abs(player.y - lane.y) < 15) {
+                            betweenLanes = false;
+                        }
+                    });
+                    
+                    if (betweenLanes || player.y > HEIGHT - 80 || player.y < 60) {
+                        inZone = true;
+                    }
+                }
+            });
+            
+            // Update comfort zone status
+            if (inZone && !inComfortZone) {
+                inComfortZone = true;
+                comfortZoneTimer = 0;
+                playSound('powerup');
+            } else if (!inZone && inComfortZone) {
+                inComfortZone = false;
+                comfortZoneTimer = 0;
+            }
+            
+            if (inComfortZone) {
+                comfortZoneTimer++;
+            }
+        }
+
+        function levelUp() {
+            const newLevel = Math.floor(score / 150) + 1;
+            if (newLevel > level && newLevel <= 10) {
+                level = newLevel;
+                applyLevelChanges(level);
+                showLevelUpMessage(level);
+                playSound('levelup');
+            }
+        }
+        
+        function applyLevelChanges(currentLevel) {
+            switch(currentLevel) {
+                case 1: // Tutorial level
+                    lanes.forEach(lane => lane.speed *= 0.8);
+                    break;
+                case 2: // Normal traffic
+                    lanes.forEach(lane => lane.speed *= 1.1);
+                    break;
+                case 3: // Rush hour
+                    lanes.forEach(lane => {
+                        lane.speed *= 1.2;
+                        lane.minGap *= 0.9;
+                    });
+                    initCars();
+                    break;
+                case 4: // Night mode
+                    lanes.forEach(lane => lane.speed *= 1.15);
+                    player.color = '#ffff00'; // Reflective vest
+                    break;
+                case 5: // Highway
+                    lanes.forEach(lane => {
+                        lane.speed *= 1.3;
+                        lane.minGap *= 0.8;
+                    });
+                    break;
+                case 6: // Storm
+                    lanes.forEach(lane => {
+                        lane.speed *= 0.9; // Slower due to weather
+                        lane.minGap *= 0.7; // But closer together
+                    });
+                    autoCrossSpeed = Math.max(1, autoCrossSpeed * 0.8);
+                    break;
+                case 7: // Construction zone
+                    lanes.forEach((lane, index) => {
+                        if (index % 2 === 0) {
+                            lane.speed *= 0.7; // Some lanes slower
+                        } else {
+                            lane.speed *= 1.4; // Others faster
+                        }
+                    });
+                    break;
+                case 8: // Double decker buses
+                    lanes.forEach(lane => {
+                        lane.speed *= 1.2;
+                        lane.cars.forEach(car => {
+                            if (Math.random() > 0.6) {
+                                car.type = 'bus';
+                                car.width *= 1.5;
+                            }
+                        });
+                    });
+                    break;
+                case 9: // Motorcycle madness
+                    lanes.forEach(lane => {
+                        lane.speed *= 1.5;
+                        lane.minGap *= 0.6;
+                    });
+                    break;
+                case 10: // Final boss level
+                    lanes.forEach(lane => {
+                        lane.speed *= 1.8;
+                        lane.minGap *= 0.5;
+                    });
+                    // Add extra challenge
+                    setInterval(() => {
+                        if (level === 10 && gameRunning) {
+                            spawnBonusCar();
+                        }
+                    }, 3000);
+                    break;
+            }
+        }
+        
+        function showLevelUpMessage(currentLevel) {
+            const levelNames = [
+                '', 'Tutorial', 'City Streets', 'Rush Hour', 'Night Drive', 
+                'Highway', 'Storm', 'Construction', 'Bus Route', 'Motorcycle Lane', 'Final Challenge'
+            ];
+            
+            const levelDescriptions = [
+                '', 'Learn the basics', 'Normal traffic', 'Heavy traffic', 'Low visibility', 
+                'High speed', 'Weather hazard', 'Mixed speeds', 'Large vehicles', 'Fast & tight', 'Ultimate test'
+            ];
+            
+            // Create level up overlay
+            setTimeout(() => {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                ctx.fillRect(0, 0, WIDTH, HEIGHT);
+                
+                ctx.fillStyle = '#FFD700';
+                ctx.font = '36px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(`LEVEL ${currentLevel}`, WIDTH/2, HEIGHT/2 - 40);
+                
+                ctx.fillStyle = '#fff';
+                ctx.font = '24px Arial';
+                ctx.fillText(levelNames[currentLevel], WIDTH/2, HEIGHT/2);
+                
+                ctx.font = '16px Arial';
+                ctx.fillText(levelDescriptions[currentLevel], WIDTH/2, HEIGHT/2 + 30);
+                
+                if (currentLevel === 10) {
+                    ctx.fillStyle = '#ff0000';
+                    ctx.font = '20px Arial';
+                    ctx.fillText('🏆 FINAL LEVEL! 🏆', WIDTH/2, HEIGHT/2 + 60);
+                }
+            }, 100);
+            
+            // Clear overlay after 3 seconds
+            setTimeout(() => {
+                // Overlay will be cleared by normal draw cycle
+            }, 3000);
+        }
+        
+        function spawnBonusCar() {
+            const randomLane = lanes[Math.floor(Math.random() * lanes.length)];
+            randomLane.cars.push({
+                x: randomLane.dir === 1 ? -100 : WIDTH + 100,
+                width: 80,
+                height: 30,
+                type: 'bonus',
+                id: Date.now()
+            });
+        }
+
+        function updateScore() {
+            document.getElementById('score').textContent = score;
+            document.getElementById('lives').textContent = lives;
+            document.getElementById('level').textContent = level;
+            document.getElementById('highScore').textContent = highScore;
+            
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('roadCrosserHighScore', highScore);
+            }
+        }
+
+        function updateTimers() {
+            if (invulnerabilityTimer > 0) {
+                invulnerabilityTimer--;
+                if (invulnerabilityTimer === 0) {
+                    invulnerable = false;
+                    player.color = '#0ff';
+                }
+            }
+        }
+
+        function initAudio() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+        
+        function createBackgroundMusic() {
+            if (!musicEnabled || !audioContext) return;
+            
+            // Create a simple background melody
+            const notes = [261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88, 523.25]; // C major scale
+            const melody = [0, 2, 4, 2, 0, 4, 2, 0]; // Simple melody pattern
+            
+            let noteIndex = 0;
+            
+            function playNextNote() {
+                if (!musicEnabled || !gameRunning) return;
+                
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                oscillator.frequency.setValueAtTime(notes[melody[noteIndex]], audioContext.currentTime);
+                oscillator.type = 'sine';
+                
+                gainNode.gain.setValueAtTime(0, audioContext.currentTime);
+                gainNode.gain.linearRampToValueAtTime(0.05, audioContext.currentTime + 0.1);
+                gainNode.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.8);
+                
+                oscillator.start(audioContext.currentTime);
+                oscillator.stop(audioContext.currentTime + 0.8);
+                
+                noteIndex = (noteIndex + 1) % melody.length;
+                
+                if (musicEnabled && gameRunning) {
+                    setTimeout(playNextNote, 1000);
+                }
+            }
+            
+            playNextNote();
+        }
+        
+        function playSound(type) {
+            if (!soundEnabled || !audioContext) return;
+            
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            
+            switch(type) {
+                case 'coin':
+                    oscillator.frequency.setValueAtTime(800, audioContext.currentTime);
+                    oscillator.frequency.exponentialRampToValueAtTime(1200, audioContext.currentTime + 0.1);
+                    oscillator.type = 'square';
+                    break;
+                case 'hit':
+                    oscillator.frequency.setValueAtTime(200, audioContext.currentTime);
+                    oscillator.frequency.exponentialRampToValueAtTime(50, audioContext.currentTime + 0.3);
+                    oscillator.type = 'sawtooth';
+                    break;
+                case 'goal':
+                    oscillator.frequency.setValueAtTime(400, audioContext.currentTime);
+                    oscillator.frequency.setValueAtTime(600, audioContext.currentTime + 0.1);
+                    oscillator.frequency.setValueAtTime(800, audioContext.currentTime + 0.2);
+                    oscillator.type = 'sine';
+                    break;
+                case 'powerup':
+                    oscillator.frequency.setValueAtTime(600, audioContext.currentTime);
+                    oscillator.frequency.exponentialRampToValueAtTime(1000, audioContext.currentTime + 0.2);
+                    oscillator.type = 'triangle';
+                    break;
+                case 'levelup':
+                    oscillator.frequency.setValueAtTime(500, audioContext.currentTime);
+                    oscillator.frequency.setValueAtTime(700, audioContext.currentTime + 0.1);
+                    oscillator.frequency.setValueAtTime(900, audioContext.currentTime + 0.2);
+                    oscillator.frequency.setValueAtTime(1100, audioContext.currentTime + 0.3);
+                    oscillator.type = 'sine';
+                    break;
+            }
+            
+            gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+            
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + 0.3);
+        }
+        
+        function toggleMusic() {
+            musicEnabled = !musicEnabled;
+            
+            if (musicEnabled) {
+                initAudio();
+                createBackgroundMusic();
+            }
+            
+            document.querySelector('button[onclick="toggleMusic()"]').textContent = 
+                musicEnabled ? '🎵 Music' : '🔇 No Music';
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('finalLevel').textContent = level;
+            document.getElementById('gameOver').style.display = 'block';
+            playSound('hit');
+        }
+
+        function togglePause() {
+            gamePaused = !gamePaused;
+            document.querySelector('button[onclick="togglePause()"]').textContent = gamePaused ? '▶️ Resume' : '⏸️ Pause';
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.querySelector('button[onclick="toggleSound()"]').textContent = soundEnabled ? '🔊 Sound' : '🔇 Muted';
+        }
+
+        const keys = {};
+        
+        document.addEventListener('keydown', e => {
+            keys[e.key] = true;
+            
+            // Prevent default for game keys
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd'].includes(e.key)) {
+                e.preventDefault();
+            }
+            
+            // Pause with spacebar (only in comfort zone)
+            if (e.key === ' ') {
+                if (inComfortZone || gamePaused) {
+                    togglePause();
+                } else {
+                    // Show message that pause is only available in comfort zones
+                    createParticles(player.x + player.size/2, player.y + player.size/2, '#ff0000', 5);
+                }
+                e.preventDefault();
+            }
+            
+            // Toggle auto-cross with Enter
+            if (e.key === 'Enter') {
+                toggleAutoCross();
+                e.preventDefault();
+            }
+        });
+        
+        document.addEventListener('keyup', e => {
+            keys[e.key] = false;
+        });
+        
+        function handleMovement() {
+            if (gamePaused || !gameRunning) return;
+            
+            // Auto-cross movement with intelligent crosswalk selection
+            if (autoCross) {
+                // Analyze all crosswalks and choose the safest one
+                const bestCrosswalk = chooseBestCrosswalk();
+                
+                if (bestCrosswalk) {
+                    // Move towards the best crosswalk first
+                    const targetX = bestCrosswalk.x;
+                    const playerCenterX = player.x + player.size/2;
+                    
+                    if (Math.abs(playerCenterX - targetX) > 10) {
+                        // Move horizontally to crosswalk
+                        const direction = targetX > playerCenterX ? 1 : -1;
+                        player.x += direction * autoCrossSpeed;
+                    } else {
+                        // At crosswalk, check if safe to move forward
+                        if (isSafeAtCrosswalk(bestCrosswalk)) {
+                            player.y -= autoCrossSpeed;
+                        }
+                        // Wait if not safe
+                    }
+                } else {
+                    // No safe crosswalk found, wait
+                    console.log('Waiting for safe crosswalk...');
+                }
+                
+                // Stop auto-cross when reaching goal
+                if (player.y <= 30) {
+                    autoCross = false;
+                    autoCrossTarget = null;
+                }
+                return;
+            }
+            
+            const step = 25;
+            
+            if ((keys['ArrowLeft'] || keys['a']) && player.x > 0) {
+                player.x -= step;
+            }
+            if ((keys['ArrowRight'] || keys['d']) && player.x + player.size < WIDTH) {
+                player.x += step;
+            }
+            if ((keys['ArrowUp'] || keys['w']) && player.y > 0) {
+                player.y -= step;
+            }
+            if ((keys['ArrowDown'] || keys['s']) && player.y + player.size < HEIGHT - 20) {
+                player.y += step;
+            }
+        }
+
+        function getCurrentLane() {
+            for (let i = 0; i < lanes.length; i++) {
+                if (Math.abs(player.y - lanes[i].y) < 25) {
+                    return lanes[i];
+                }
+            }
+            return null;
+        }
+        
+        function chooseBestCrosswalk() {
+            const crosswalkPositions = [150, 300, 450];
+            let bestCrosswalk = null;
+            let bestScore = -1;
+            
+            crosswalkPositions.forEach((x, index) => {
+                const score = analyzeCrosswalkSafety(x, index);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestCrosswalk = { x: x, index: index, score: score };
+                }
+            });
+            
+            return bestScore > 0 ? bestCrosswalk : null;
+        }
+        
+        function analyzeCrosswalkSafety(crosswalkX, crosswalkIndex) {
+            let safetyScore = 100; // Start with max safety
+            const playerCenterX = player.x + player.size/2;
+            
+            // Penalty for distance from current position
+            const distance = Math.abs(playerCenterX - crosswalkX);
+            safetyScore -= distance * 0.1;
+            
+            // Analyze each lane for car threats
+            lanes.forEach(lane => {
+                const carThreat = calculateCarThreat(lane, crosswalkX);
+                safetyScore -= carThreat;
+            });
+            
+            return Math.max(0, safetyScore);
+        }
+        
+        function calculateCarThreat(lane, crosswalkX) {
+            let threat = 0;
+            
+            lane.cars.forEach(car => {
+                // Calculate time for car to reach crosswalk
+                const distanceToCrosswalk = lane.dir === 1 ? 
+                    crosswalkX - car.x : 
+                    car.x + car.width - crosswalkX;
+                
+                const timeToCrosswalk = distanceToCrosswalk / (lane.speed * Math.abs(lane.dir));
+                
+                // Calculate time for player to cross this lane
+                const playerDistanceToLane = Math.abs(player.y - lane.y);
+                const timeToReachLane = playerDistanceToLane / autoCrossSpeed;
+                
+                // If car will be at crosswalk when player arrives, high threat
+                if (Math.abs(timeToCrosswalk - timeToReachLane) < 30) {
+                    threat += 50;
+                } else if (Math.abs(timeToCrosswalk - timeToReachLane) < 60) {
+                    threat += 25;
+                }
+                
+                // Additional threat if car is very close
+                if (Math.abs(distanceToCrosswalk) < 100) {
+                    threat += 20;
+                }
+            });
+            
+            return threat;
+        }
+        
+        function isSafeAtCrosswalk(crosswalk) {
+            const crosswalkX = crosswalk.x;
+            const safetyBuffer = 40;
+            
+            // Check immediate lanes ahead
+            for (let lane of lanes) {
+                if (lane.y < player.y && lane.y > player.y - 50) {
+                    for (let car of lane.cars) {
+                        // Check if car is in crosswalk area
+                        if (car.x - safetyBuffer < crosswalkX && 
+                            car.x + car.width + safetyBuffer > crosswalkX) {
+                            return false;
+                        }
+                        
+                        // Check if car will be in crosswalk soon
+                        const futureCarX = car.x + (lane.speed * lane.dir * 20);
+                        if (futureCarX - safetyBuffer < crosswalkX && 
+                            futureCarX + car.width + safetyBuffer > crosswalkX) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            
+            return true;
+        }
+        
+        function isSafeToMoveForward() {
+            const futureY = player.y - (autoCrossSpeed * 3); // Look ahead
+            const playerCenterX = player.x + player.size/2;
+            
+            // Check all lanes for potential collisions
+            for (let lane of lanes) {
+                if (Math.abs(futureY - lane.y) < 30) {
+                    for (let car of lane.cars) {
+                        // Check if car will be in player's path
+                        const futureCarX = car.x + (lane.speed * lane.dir * 30);
+                        
+                        if ((playerCenterX > car.x - 40 && playerCenterX < car.x + car.width + 40) ||
+                            (playerCenterX > futureCarX - 40 && playerCenterX < futureCarX + car.width + 40)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+        
+        function findSafeHorizontalPosition(currentLane) {
+            if (!currentLane) return null;
+            
+            const crosswalkPositions = [150, 300, 450];
+            
+            // Try crosswalk positions first
+            for (let x of crosswalkPositions) {
+                if (isSafeHorizontalPosition(x, currentLane)) {
+                    return x - player.size/2;
+                }
+            }
+            
+            // Try other positions
+            for (let x = 50; x < WIDTH - 50; x += 20) {
+                if (isSafeHorizontalPosition(x, currentLane)) {
+                    return x - player.size/2;
+                }
+            }
+            
+            return null;
+        }
+        
+        function isSafeHorizontalPosition(x, lane) {
+            for (let car of lane.cars) {
+                const futureCarX = car.x + (lane.speed * lane.dir * 60);
+                
+                if ((x > car.x - 50 && x < car.x + car.width + 50) ||
+                    (x > futureCarX - 50 && x < futureCarX + car.width + 50)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        function findSafeSpotInLane(lane) {
+            const safeDistance = 100;
+            const crosswalkPositions = [150, 300, 450]; // Preferred crossing points
+            
+            // First check crosswalk positions
+            for (let x of crosswalkPositions) {
+                if (x < 50 || x > WIDTH - 50) continue;
+                
+                if (isSafePosition(lane, x, safeDistance)) {
+                    return x;
+                }
+            }
+            
+            // Then check other positions
+            for (let x = 60; x < WIDTH - 60; x += 25) {
+                if (isSafePosition(lane, x, safeDistance)) {
+                    return x;
+                }
+            }
+            
+            return null;
+        }
+        
+        function isSafePosition(lane, x, safeDistance) {
+            for (let car of lane.cars) {
+                // Current position check
+                if (Math.abs(car.x - x) < safeDistance || 
+                    Math.abs((car.x + car.width) - x) < safeDistance) {
+                    return false;
+                }
+                
+                // Future position check (2 seconds ahead)
+                const futureCarX = car.x + (lane.speed * lane.dir * 120);
+                if (Math.abs(futureCarX - x) < safeDistance || 
+                    Math.abs((futureCarX + car.width) - x) < safeDistance) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        
+        function drawCrosswalks() {
+            const crosswalkPositions = [150, 300, 450];
+            
+            crosswalkPositions.forEach((x, index) => {
+                if (x < WIDTH) {
+                    // Highlight active crosswalk
+                    const isActive = Math.abs(player.x + player.size/2 - x) < 25;
+                    
+                    // Draw crosswalk background for better visibility
+                    if (isActive) {
+                        ctx.fillStyle = 'rgba(255, 255, 0, 0.2)';
+                        ctx.fillRect(x - 20, 60, 40, 400);
+                    }
+                    
+                    // Draw crosswalk stripes with better visibility
+                    ctx.fillStyle = isActive ? '#ffff00' : '#fff';
+                    for (let y = 70; y < 470; y += 8) {
+                        ctx.fillRect(x - 15, y, 30, 4);
+                    }
+                    
+                    // Crosswalk signs at top and bottom
+                    ctx.fillStyle = isActive ? '#ffff00' : '#fff';
+                    ctx.font = '20px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('🚶', x, 75);
+                    ctx.fillText('🚶', x, 445);
+                    
+                    // Crosswalk number labels
+                    ctx.fillStyle = '#000';
+                    ctx.fillRect(x - 10, 50, 20, 15);
+                    ctx.fillStyle = isActive ? '#ffff00' : '#fff';
+                    ctx.font = '12px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`${index + 1}`, x, 60);
+                    
+                    // Draw crosswalk bonus indicator
+                    if (lastCrosswalkUsed === index) {
+                        ctx.fillStyle = '#FFD700';
+                        ctx.font = '16px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('+10', x, 45);
+                    }
+                    
+                    // Comfort zone indicators (small, non-overlapping)
+                    if (inComfortZone && isActive) {
+                        // Draw small comfort indicators at safe spots between lanes
+                        for (let i = 0; i < lanes.length - 1; i++) {
+                            const y = (lanes[i].y + lanes[i + 1].y) / 2;
+                            ctx.fillStyle = 'rgba(0, 255, 255, 0.6)';
+                            ctx.fillRect(x - 5, y - 5, 10, 10);
+                            ctx.fillStyle = '#00ffff';
+                            ctx.font = '8px Arial';
+                            ctx.textAlign = 'center';
+                            ctx.fillText('✓', x, y + 2);
+                        }
+                    }
+                }
+            });
+        }
+        
+        function drawSafeZones() {
+            // Start zone with clear marking
+            ctx.fillStyle = 'rgba(0, 255, 0, 0.2)';
+            ctx.fillRect(0, HEIGHT - 70, WIDTH, 70);
+            ctx.fillStyle = '#00ff00';
+            ctx.font = '20px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('START ZONE', WIDTH/2, HEIGHT - 25);
+            
+            // Goal zone with clear marking
+            ctx.fillStyle = 'rgba(255, 215, 0, 0.3)';
+            ctx.fillRect(0, 0, WIDTH, 60);
+            ctx.fillStyle = '#FFD700';
+            ctx.font = '20px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('🏁 GOAL ZONE 🏁', WIDTH/2, 35);
+            
+            // Lane boundaries with numbers
+            lanes.forEach((lane, index) => {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+                ctx.fillRect(0, lane.y - 10, WIDTH, 40);
+                
+                // Lane numbers
+                ctx.fillStyle = '#fff';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'left';
+                ctx.fillText(`Lane ${index + 1}`, 5, lane.y + 15);
+            });
+        }
+        
+        function drawLevelIndicator() {
+            // Level progress bar
+            const levelProgress = (score % 150) / 150;
+            const barWidth = 200;
+            const barHeight = 15;
+            const barX = WIDTH/2 - barWidth/2;
+            const barY = 10;
+            
+            // Background
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(barX - 5, barY - 5, barWidth + 10, barHeight + 10);
+            
+            // Progress bar background
+            ctx.fillStyle = '#333';
+            ctx.fillRect(barX, barY, barWidth, barHeight);
+            
+            // Progress fill
+            const fillColor = level === 10 ? '#FFD700' : level >= 7 ? '#ff4444' : level >= 4 ? '#ffaa00' : '#00ff00';
+            ctx.fillStyle = fillColor;
+            ctx.fillRect(barX, barY, barWidth * levelProgress, barHeight);
+            
+            // Level text
+            ctx.fillStyle = '#fff';
+            ctx.font = '12px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(`Level ${level}/10`, WIDTH/2, barY + barHeight/2 + 4);
+            
+            // Next level indicator
+            if (level < 10) {
+                ctx.font = '10px Arial';
+                ctx.fillText(`${Math.floor(levelProgress * 100)}% to Level ${level + 1}`, WIDTH/2, barY + barHeight + 15);
+            } else {
+                ctx.fillStyle = '#FFD700';
+                ctx.fillText('MAX LEVEL!', WIDTH/2, barY + barHeight + 15);
+            }
+        }
+        
+        function drawProgressIndicators() {
+            // Progress bar on the right side
+            const progressBarX = WIDTH - 30;
+            const progressBarY = 60;
+            const progressBarHeight = 400;
+            
+            // Progress bar background
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(progressBarX, progressBarY, 20, progressBarHeight);
+            
+            // Progress fill
+            const progress = Math.max(0, (HEIGHT - 60 - player.y) / (HEIGHT - 110));
+            const fillHeight = progress * progressBarHeight;
+            
+            ctx.fillStyle = progress > 0.8 ? '#FFD700' : progress > 0.5 ? '#00ff00' : '#0ff';
+            ctx.fillRect(progressBarX, progressBarY + progressBarHeight - fillHeight, 20, fillHeight);
+            
+            // Progress percentage
+            ctx.fillStyle = '#fff';
+            ctx.font = '12px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${Math.floor(progress * 100)}%`, progressBarX + 10, progressBarY - 10);
+            
+            // Distance markers on left side
+            ctx.fillStyle = '#fff';
+            ctx.font = '10px Arial';
+            ctx.textAlign = 'right';
+            
+            // Mark each lane
+            lanes.forEach((lane, index) => {
+                const y = lane.y + 15;
+                ctx.fillText(`${lanes.length - index}`, 25, y);
+                
+                // Checkpoint indicator
+                if (player.y <= lane.y + 20 && player.y >= lane.y - 20) {
+                    ctx.fillStyle = '#FFD700';
+                    ctx.fillRect(30, lane.y + 10, 15, 10);
+                    ctx.fillStyle = '#000';
+                    ctx.font = '8px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('YOU', 37, lane.y + 18);
+                    ctx.fillStyle = '#fff';
+                    ctx.font = '10px Arial';
+                    ctx.textAlign = 'right';
+                }
+            });
+            
+            // Current position indicator
+            ctx.fillStyle = '#ff0000';
+            ctx.beginPath();
+            ctx.arc(10, player.y + player.size/2, 5, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Position coordinates
+            ctx.fillStyle = '#fff';
+            ctx.font = '12px Arial';
+            ctx.textAlign = 'left';
+            ctx.fillText(`X: ${Math.floor(player.x)}`, 10, 20);
+            ctx.fillText(`Y: ${Math.floor(player.y)}`, 10, 35);
+        }
+        
+        function drawCrossingBoundaries() {
+            // Highlight dangerous zones near cars
+            lanes.forEach(lane => {
+                lane.cars.forEach(car => {
+                    const dangerZone = 60;
+                    
+                    // Draw danger zone around cars
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.1)';
+                    ctx.fillRect(
+                        car.x - dangerZone, 
+                        lane.y - 10, 
+                        car.width + (dangerZone * 2), 
+                        45
+                    );
+                    
+                    // Draw car approach warning
+                    if (lane.dir === 1) {
+                        ctx.fillStyle = 'rgba(255, 165, 0, 0.2)';
+                        ctx.fillRect(car.x - 100, lane.y - 5, 100, 35);
+                    } else {
+                        ctx.fillStyle = 'rgba(255, 165, 0, 0.2)';
+                        ctx.fillRect(car.x + car.width, lane.y - 5, 100, 35);
+                    }
+                });
+            });
+            
+            // Draw safe crossing indicators
+            if (autoCross) {
+                lanes.forEach(lane => {
+                    const safeSpot = findSafeSpotInLane(lane);
+                    if (safeSpot) {
+                        ctx.fillStyle = 'rgba(0, 255, 0, 0.3)';
+                        ctx.fillRect(safeSpot - 25, lane.y - 10, 50, 45);
+                        
+                        // Draw checkmark
+                        ctx.fillStyle = '#00ff00';
+                        ctx.font = '20px Arial';
+                        ctx.textAlign = 'center';
+                        ctx.fillText('✓', safeSpot, lane.y + 20);
+                    }
+                });
+            }
+        }
+
+        function toggleAutoCross() {
+            autoCross = !autoCross;
+            
+            if (autoCross) {
+                playSound('powerup');
+                // Set initial target to goal
+                autoCrossTarget = { x: player.x, y: 25 };
+            } else {
+                autoCrossTarget = null;
+            }
+            
+            document.querySelector('button[onclick="toggleAutoCross()"]').textContent = 
+                autoCross ? '🤖 Auto: ON' : '🎮 Manual';
+        }
+
+        function draw() {
+            // Enhanced background with animated sky
+            const skyGradient = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+            const timeOfDay = (frameCount * 0.01) % (Math.PI * 2);
+            const skyBlue = Math.floor(135 + Math.sin(timeOfDay) * 20);
+            const skyGreen = Math.floor(206 + Math.sin(timeOfDay) * 15);
+            
+            skyGradient.addColorStop(0, `rgb(${skyBlue}, ${skyGreen}, 235)`);
+            skyGradient.addColorStop(0.3, '#228B22');
+            skyGradient.addColorStop(1, '#696969');
+            ctx.fillStyle = skyGradient;
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+            
+            // Add moving clouds
+            drawClouds();
+            
+            // Add stars at night (when sky is darker)
+            if (skyBlue < 120) {
+                drawStars();
+            }
+            
+            // Draw road surface with texture
+            const roadGradient = ctx.createLinearGradient(0, 70, 0, 470);
+            roadGradient.addColorStop(0, '#444');
+            roadGradient.addColorStop(0.5, '#333');
+            roadGradient.addColorStop(1, '#222');
+            ctx.fillStyle = roadGradient;
+            ctx.fillRect(0, 70, WIDTH, 400);
+            
+            // Road texture
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.02)';
+            for (let i = 0; i < WIDTH; i += 4) {
+                for (let j = 60; j < 460; j += 4) {
+                    if (Math.random() > 0.7) {
+                        ctx.fillRect(i, j, 1, 1);
+                    }
+                }
+            }
+            
+            // Draw lane dividers
+            ctx.strokeStyle = '#ffff00';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([15, 15]);
+            for (let i = 1; i < lanes.length; i++) {
+                const y = (lanes[i-1].y + lanes[i].y) / 2;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(WIDTH, y);
+                ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            
+            // Draw crosswalks
+            drawCrosswalks();
+            
+            // Draw safe zones
+            drawSafeZones();
+            
+            // Draw game elements
+            drawCars();
+            drawCoins();
+            drawPowerUps();
+            drawParticles();
+            drawPlayer();
+            
+            // Draw crossing boundaries and indicators
+            drawCrossingBoundaries();
+            
+            // Draw auto-cross indicator with crosswalk analysis
+            if (autoCross) {
+                const bestCrosswalk = chooseBestCrosswalk();
+                
+                if (bestCrosswalk) {
+                    // Highlight best crosswalk
+                    ctx.fillStyle = 'rgba(0, 255, 0, 0.3)';
+                    ctx.fillRect(bestCrosswalk.x - 25, 0, 50, HEIGHT);
+                    
+                    // Draw path to best crosswalk
+                    ctx.strokeStyle = '#00ff00';
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([8, 4]);
+                    ctx.beginPath();
+                    ctx.moveTo(player.x + player.size/2, player.y + player.size/2);
+                    ctx.lineTo(bestCrosswalk.x, player.y + player.size/2);
+                    ctx.lineTo(bestCrosswalk.x, 25);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    
+                    // Show safety score
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                    ctx.fillRect(bestCrosswalk.x - 20, 35, 40, 15);
+                    ctx.fillStyle = '#00ff00';
+                    ctx.font = '10px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`Safe: ${Math.floor(bestCrosswalk.score)}%`, bestCrosswalk.x, 45);
+                }
+                
+                // Show crosswalk safety analysis
+                const crosswalkPositions = [150, 300, 450];
+                crosswalkPositions.forEach((x, index) => {
+                    const score = analyzeCrosswalkSafety(x, index);
+                    const color = score > 70 ? '#00ff00' : score > 40 ? '#ffff00' : '#ff0000';
+                    
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                    ctx.fillRect(x - 15, HEIGHT - 40, 30, 12);
+                    ctx.fillStyle = color;
+                    ctx.font = '8px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`${Math.floor(score)}%`, x, HEIGHT - 32);
+                });
+                
+                // Auto-cross status
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                ctx.fillRect(WIDTH - 140, 10, 130, 30);
+                ctx.fillStyle = '#00ff00';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'left';
+                ctx.fillText('🤖 SMART CROSSING', WIDTH - 135, 25);
+                
+                if (bestCrosswalk) {
+                    ctx.fillStyle = '#ffff00';
+                    ctx.font = '10px Arial';
+                    ctx.fillText(`Target: Crosswalk ${bestCrosswalk.index + 1}`, WIDTH - 135, 35);
+                } else {
+                    ctx.fillStyle = '#ff0000';
+                    ctx.font = '10px Arial';
+                    ctx.fillText('Analyzing traffic...', WIDTH - 135, 35);
+                }
+            }
+            
+            // Draw comfort zone indicator (minimal, non-overlapping)
+            if (inComfortZone) {
+                // Small pulsing border around player
+                const pulse = Math.sin(frameCount * 0.15) * 0.3 + 0.7;
+                ctx.strokeStyle = `rgba(0, 255, 255, ${pulse})`;
+                ctx.lineWidth = 3;
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.rect(player.x - 5, player.y - 5, player.size + 10, player.size + 10);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                
+                // Compact safe zone indicator
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                ctx.fillRect(player.x - 15, player.y - 20, 55, 12);
+                ctx.fillStyle = '#00ffff';
+                ctx.font = '10px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('🛡️ SAFE - SPACE', player.x + player.size/2, player.y - 12);
+            }
+            
+            // Draw progress indicators
+            drawProgressIndicators();
+            
+            // Draw level indicator
+            drawLevelIndicator();
+            
+            // Draw crosswalk bonus
+            if (crosswalkBonus > 0) {
+                ctx.fillStyle = '#FFD700';
+                ctx.font = '18px Arial';
+                ctx.textAlign = 'left';
+                ctx.fillText(`Crosswalk Bonus: +${crosswalkBonus}`, 10, HEIGHT - 10);
+            }
+            
+            // Draw pause overlay
+            if (gamePaused) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(0, 0, WIDTH, HEIGHT);
+                ctx.fillStyle = '#fff';
+                ctx.font = '48px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('PAUSED', WIDTH/2, HEIGHT/2);
+                ctx.font = '24px Arial';
+                ctx.fillText('Press SPACE to resume', WIDTH/2, HEIGHT/2 + 50);
+                ctx.font = '16px Arial';
+                ctx.fillText('(Paused in comfort zone)', WIDTH/2, HEIGHT/2 + 80);
+            }
+        }
+
+        function update() {
+            if (gamePaused || !gameRunning) return;
+            
+            frameCount++;
+            handleMovement();
+            moveCars();
+            manageTrafficFlow();
+            spawnCoins();
+            spawnPowerUps();
+            checkCollision();
+            checkCoinCollection();
+            checkPowerUpCollection();
+            checkCrosswalkUsage();
+            checkComfortZone();
+            checkGoal();
+            updateTimers();
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function drawClouds() {
+            clouds.forEach(cloud => {
+                cloud.x += cloud.speed;
+                if (cloud.x > WIDTH + cloud.size) {
+                    cloud.x = -cloud.size;
+                }
+                
+                // Cloud shadow
+                ctx.fillStyle = 'rgba(200, 200, 200, 0.3)';
+                drawCloudShape(cloud.x + 2, cloud.y + 2, cloud.size);
+                
+                // Cloud
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                drawCloudShape(cloud.x, cloud.y, cloud.size);
+            });
+        }
+        
+        function drawCloudShape(x, y, size) {
+            ctx.beginPath();
+            ctx.arc(x, y, size * 0.5, 0, Math.PI * 2);
+            ctx.arc(x + size * 0.3, y, size * 0.4, 0, Math.PI * 2);
+            ctx.arc(x + size * 0.6, y, size * 0.3, 0, Math.PI * 2);
+            ctx.arc(x + size * 0.2, y - size * 0.2, size * 0.3, 0, Math.PI * 2);
+            ctx.arc(x + size * 0.4, y - size * 0.3, size * 0.25, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        function drawStars() {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            for (let i = 0; i < 20; i++) {
+                const x = (i * 137 + frameCount * 0.1) % WIDTH;
+                const y = (i * 73) % 50 + 5;
+                const twinkle = Math.sin(frameCount * 0.05 + i) * 0.5 + 0.5;
+                
+                ctx.globalAlpha = twinkle;
+                ctx.beginPath();
+                ctx.arc(x, y, 1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+        
+        function resetGame() {
+            score = 0;
+            lives = 3;
+            level = 1;
+            gameRunning = true;
+            gamePaused = false;
+            invulnerable = false;
+            invulnerabilityTimer = 0;
+            frameCount = 0;
+            autoCross = false;
+            autoCrossTarget = null;
+            inComfortZone = false;
+            comfortZoneTimer = 0;
+            crosswalkBonus = 0;
+            lastCrosswalkUsed = null;
+            
+            // Reset player appearance
+            player.color = '#0ff';
+            
+            // Restart background music
+            if (musicEnabled) {
+                createBackgroundMusic();
+            }
+            
+            // Reset lanes with original speeds and gaps
+            lanes.forEach((lane, index) => {
+                lane.speed = [1.5, 2.2, 1.8, 2.5, 2.0, 2.8, 2.3, 3.0][index];
+                lane.minGap = [120, 100, 140, 90, 130, 85, 110, 80][index];
+                lane.y = [90, 140, 190, 240, 290, 340, 390, 440][index];
+                lane.lastSpawn = 0;
+            });
+            
+            // Clear arrays
+            coins = [];
+            powerUps = [];
+            particles = [];
+            
+            resetPlayer();
+            initCars();
+            updateScore();
+            
+            // Hide game over screen
+            document.getElementById('gameOver').style.display = 'none';
+            
+            // Reset button text
+            document.querySelector('button[onclick="togglePause()"]').textContent = '⏸️ Pause';
+            document.querySelector('button[onclick="toggleAutoCross()"]').textContent = '🎮 Manual';
+            document.querySelector('button[onclick="toggleMusic()"]').textContent = '🎵 Music';
+        }
+
+        // Initialize audio and game
+        document.addEventListener('click', () => {
+            if (!audioContext) {
+                initAudio();
+                if (musicEnabled) {
+                    createBackgroundMusic();
+                }
+            }
+        }, { once: true });
+        
+        // Initialize high score display
+        document.getElementById('highScore').textContent = highScore;
+        
+        // Initialize game
+        initCars();
+        updateScore();
+        gameLoop();
+        
+        // Add touch controls for mobile
+        let touchStartX = 0;
+        let touchStartY = 0;
+        
+        canvas.addEventListener('touchstart', e => {
+            e.preventDefault();
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+        });
+        
+        canvas.addEventListener('touchend', e => {
+            e.preventDefault();
+            const touchEndX = e.changedTouches[0].clientX;
+            const touchEndY = e.changedTouches[0].clientY;
+            
+            const deltaX = touchEndX - touchStartX;
+            const deltaY = touchEndY - touchStartY;
+            const step = 25;
+            
+            if (Math.abs(deltaX) > Math.abs(deltaY)) {
+                if (deltaX > 30 && player.x + player.size < WIDTH) {
+                    player.x += step;
+                } else if (deltaX < -30 && player.x > 0) {
+                    player.x -= step;
+                }
+            } else {
+                if (deltaY > 30 && player.y + player.size < HEIGHT - 20) {
+                    player.y += step;
+                } else if (deltaY < -30 && player.y > 0) {
+                    player.y -= step;
+                }
+            }
+        });
+    </script>
+</body>
+
+</html>

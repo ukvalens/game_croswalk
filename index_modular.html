@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Box - Road Crosser</title>
+    <style>
+        body {
+            margin: 0;
+            text-align: center;
+            background: linear-gradient(135deg, #1e3c72, #2a5298);
+            color: #fff;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        canvas {
+            background: linear-gradient(180deg, #87CEEB 0%, #228B22 30%, #696969 100%);
+            display: block;
+            margin: auto;
+            border: 3px solid #fff;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+        }
+
+        h1 {
+            color: #0ff;
+            text-shadow: 0 0 10px #0ff;
+            margin: 10px 0;
+        }
+
+        #scoreboard {
+            margin: 10px 0;
+            font-size: 18px;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        .stat {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 5px 10px;
+            border-radius: 5px;
+            border: 1px solid #0ff;
+        }
+
+        button {
+            margin: 5px;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            background: #0ff;
+            color: #000;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+
+        button:hover {
+            background: #fff;
+            transform: scale(1.05);
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border-radius: 10px;
+            border: 2px solid #0ff;
+            display: none;
+        }
+
+        #instructions {
+            margin: 10px 0;
+            font-size: 14px;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🚗 Pro Box - Road Crosser 🚗</h1>
+    <canvas id="gameCanvas" width="600" height="600"></canvas>
+    <div id="scoreboard">
+        <div class="stat">Score: <span id="score">0</span></div>
+        <div class="stat">Lives: <span id="lives">3</span></div>
+        <div class="stat">Level: <span id="level">1</span></div>
+        <div class="stat">High Score: <span id="highScore">0</span></div>
+    </div>
+    <div id="instructions">
+        Use ARROW KEYS or WASD to move • ENTER for Auto-Cross • Collect coins • Avoid cars • Reach the top!
+    </div>
+    <button onclick="resetGame()">🔄 Restart</button>
+    <button onclick="togglePause()">⏸️ Pause</button>
+    <button onclick="toggleSound()">🔊 Sound</button>
+    <button onclick="toggleMusic()">🎵 Music</button>
+    <button onclick="toggleAutoCross()">🎮 Manual</button>
+    
+    <div id="gameOver">
+        <h2>Game Over!</h2>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <p>Level Reached: <span id="finalLevel">1</span></p>
+        <button onclick="resetGame()">Play Again</button>
+    </div>
+
+    <!-- Game Modules -->
+    <script src="js/gameState.js"></script>
+    <script src="js/player.js"></script>
+    <script src="js/traffic.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/game.js"></script>
+    
+    <script>
+        // Initialize game when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialize high score display
+            document.getElementById('highScore').textContent = GameState.highScore;
+            
+            // Initialize audio on first user interaction
+            document.addEventListener('click', () => {
+                Audio.init();
+                if (GameState.musicEnabled) {
+                    Audio.createBackgroundMusic();
+                }
+            }, { once: true });
+            
+            // Start the game
+            Game.init();
+        });
+    </script>
+</body>
+
+</html>
